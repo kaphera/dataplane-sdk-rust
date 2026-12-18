@@ -194,6 +194,14 @@ where
     let mut updated = transfer.clone();
 
     updated.state = DataFlowState::Suspended;
+    updated.data_address = Some(
+        DataAddress::builder()
+            .endpoint_type("updated-type")
+            .endpoint_properties(vec![])
+            .endpoint("updated-endpoint")
+            .build(),
+    );
+    updated.updated_at = chrono::Utc::now().trunc_subsecs(6);
 
     store.create(&mut tx, &transfer).await.unwrap();
 
@@ -206,6 +214,13 @@ where
         .unwrap();
 
     assert_eq!(updated.state, DataFlowState::Suspended);
+    assert_eq!(
+        updated
+            .data_address
+            .as_ref()
+            .map(|address| address.endpoint.as_str()),
+        Some("updated-endpoint")
+    );
 
     let result = store
         .fetch_by_id(&mut tx, PARTICIPANT_CONTEXT_ID, &transfer.id)

@@ -116,11 +116,13 @@ impl DataFlowRepo for PgDataFlowRepo {
     async fn update(&self, tx: &mut Self::Transaction, flow: &DataFlow) -> DbResult<()> {
         let rows = sqlx::query(
             r#"
-            UPDATE data_flows SET state=$1
-            WHERE id = $2 AND participant_context_id = $3
+            UPDATE data_flows SET state=$1, data_address=$2, updated_at=$3
+            WHERE id = $4 AND participant_context_id = $5
             "#,
         )
         .bind(DataFlowState::from(flow.state.clone()))
+        .bind(flow.data_address.clone().map(Json))
+        .bind(flow.updated_at)
         .bind(&flow.id)
         .bind(&flow.participant_context_id)
         .execute(&mut *tx.0)

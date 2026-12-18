@@ -682,6 +682,7 @@ dependencies = [
  "dataplane-sdk",
  "http-body-util",
  "mockall",
+ "reqwest",
  "rstest",
  "serde",
  "serde_json",

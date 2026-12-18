@@ -12,8 +12,9 @@
 
 use axum::{
     Extension, Json,
-    extract::{Path, State},
-    http::StatusCode,
+    extract::{OriginalUri, Path, State},
+    http::{HeaderValue, StatusCode, header::LOCATION},
+    response::{IntoResponse, Response},
 };
 use dataplane_sdk::{
     core::{
@@ -33,38 +34,73 @@ use dataplane_sdk::{
 };
 use serde::Deserialize;
 
-use crate::error::SignalingResult;
+use crate::error::{SignalingError, SignalingResult};
+
+pub(crate) fn status_location(
+    uri: &axum::http::Uri,
+    flow_id: &str,
+) -> SignalingResult<HeaderValue> {
+    let path = uri.path();
+    let base = path
+        .strip_suffix("/start")
+        .or_else(|| path.strip_suffix("/prepare"))
+        .ok_or_else(|| SignalingError::Generic(anyhow::anyhow!("unexpected signaling path")))?;
+    let mut url = reqwest::Url::parse("http://localhost")
+        .map_err(|error| SignalingError::Generic(anyhow::Error::new(error)))?;
+    url.path_segments_mut()
+        .map_err(|_| SignalingError::Generic(anyhow::anyhow!("invalid status URL base")))?
+        .push(flow_id);
+    let flow_id = url.path().trim_start_matches('/');
+    let location = format!("{base}/{flow_id}/status");
+    HeaderValue::from_str(&location)
+        .map_err(|error| SignalingError::Generic(anyhow::Error::new(error)))
+}
+
+fn accepted_response(
+    uri: &axum::http::Uri,
+    response: &DataFlowStatusMessage,
+) -> SignalingResult<Response> {
+    let mut result = (StatusCode::ACCEPTED, Json(response.clone())).into_response();
+    result
+        .headers_mut()
+        .insert(LOCATION, status_location(uri, &response.data_flow_id)?);
+    Ok(result)
+}
 
 pub async fn start_flow<C>(
     State(sdk): State<DataPlaneSdk<C>>,
     Extension(participant): Extension<ParticipantContext>,
     Extension(control_plane): Extension<ControlPlane>,
+    OriginalUri(uri): OriginalUri,
     Json(msg): Json<DataFlowStartMessage>,
-) -> SignalingResult<Json<DataFlowStatusMessage>>
+) -> SignalingResult<Response>
 where
     C: TransactionalContext,
 {
     let response = sdk.start(&participant.id, &control_plane.id, msg).await?;
-    Ok(Json(response))
+    if response.state == DataFlowState::Starting {
+        accepted_response(&uri, &response)
+    } else {
+        Ok((StatusCode::OK, Json(response)).into_response())
+    }
 }
 
 pub async fn prepare_flow<C>(
     State(sdk): State<DataPlaneSdk<C>>,
     Extension(participant): Extension<ParticipantContext>,
     Extension(control_plane): Extension<ControlPlane>,
+    OriginalUri(uri): OriginalUri,
     Json(msg): Json<DataFlowPrepareMessage>,
-) -> SignalingResult<(StatusCode, Json<DataFlowStatusMessage>)>
+) -> SignalingResult<Response>
 where
     C: TransactionalContext,
 {
     let response = sdk.prepare(&participant.id, &control_plane.id, msg).await?;
-
-    let status = match response.state {
-        DataFlowState::Preparing => StatusCode::OK,
-        _ => StatusCode::OK,
-    };
-
-    Ok((status, Json(response)))
+    if response.state == DataFlowState::Preparing {
+        accepted_response(&uri, &response)
+    } else {
+        Ok((StatusCode::OK, Json(response)).into_response())
+    }
 }
 
 #[derive(Deserialize)]

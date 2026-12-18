@@ -268,6 +268,7 @@ mod start {
             .await
             .unwrap();
 
+        assert_eq!(response.status(), StatusCode::OK);
         let body = response.into_body().collect().await.unwrap().to_bytes();
 
         let body: DataFlowStatusMessage = serde_json::from_slice(&body).unwrap();

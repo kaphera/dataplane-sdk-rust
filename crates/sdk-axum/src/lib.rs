@@ -13,5 +13,7 @@
 pub mod api;
 #[cfg(test)]
 mod api_tests;
+#[cfg(test)]
+mod async_tests;
 pub mod error;
 pub mod router;
